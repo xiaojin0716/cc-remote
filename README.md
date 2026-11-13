@@ -45,9 +45,43 @@ It's an [ACP](https://agentclientprotocol.com) agent, so it plugs straight into
 
 | Runs on your machine | Runs on the server |
 |---|---|
-| Read, Write, Edit, NotebookEdit, Bash (PowerShell on Windows), Glob, Grep | The model, the system prompt, the session |
+| Project Read, Write, Edit, NotebookEdit, Bash (PowerShell on Windows), Glob, Grep through `mcp__cc__*` | The model, the system prompt, the session; native file tools for auto memory |
 | The MCP servers your ACP client brings, and those in your local Claude Code config | Web search, subagents, skills |
 | Your `CLAUDE.md` files, git status, environment | The server's own settings and MCP servers |
+
+### Local skills and remote memory
+
+Before each session, cc-remote incrementally synchronizes `~/.claude/skills` and the current
+project's `.claude/skills` (including parent directories up to its Git root). Symlinks are
+followed: the complete package, including references and executable scripts, reaches the host.
+Only entries reachable through those Claude directories are selected; other `.agents/skills`
+entries, plugin skills and legacy `.claude/commands` are not copied. Git metadata, Python caches
+and `.DS_Store` are excluded.
+
+User skills go to the host's native config directory's `skills/`; project skills go to the
+corresponding shadow project's `.claude/skills`. Local versions win for the packages being
+synchronized. Remote-only packages are retained. Overwritten/deleted files are backed up under
+`~/.cc-remote/skill-backups/`; removing a previously synchronized package locally moves its remote
+copy there. The manifest lives under `~/.cc-remote/skill-sync/`. Synchronization fails the session
+startup if it cannot finish. Unchanged packages send no file payload, though scanning/checksums
+and SSH round trips still take time. Both machines need `rsync` on PATH (including macOS's built-in
+openrsync). Restart the session to synchronize changes made locally during a conversation.
+Set `CC_REMOTE_SYNC_DEBUG=1` to log synchronization phase timings to stderr.
+
+The native Skill tool still discovers and loads skills on the host. Their supporting files and
+scripts run through the local MCP tools; literal absolute skill paths are mapped back to the
+local entry before execution. File contents and edit strings are not rewritten. Dynamically
+constructed shell paths and scripts that hard-code a different host path are not translated.
+Skills existing only on the host have no local package mapping.
+
+Auto memory stays entirely with native remote Claude: no new location, format, synchronization,
+or replacement loader. Native `Read`, `Write`, `Edit`, `Glob`, and `Grep` handle its files, while
+the MCP versions handle project files. Routing hooks reject operations sent to the wrong side
+and tell Claude which tool to use, without auto-approving native permissions. Simple memory-only
+native Bash housekeeping (`ls`, `cat`, `mkdir`, `rm`, `rmdir`, `touch`, `cp`, `mv`) is supported;
+compound commands must be split. The guards recognize literal paths and common home expansions;
+they are not a sandbox for arbitrary code or shell scripts. Existing local memories are not
+migrated, and the host's own settings and hooks are retained.
 
 ## Requirements
 
@@ -61,9 +95,10 @@ Before you start, have these two in place:
 - **`claude` on the server is logged in.** Claude Code 2.1.248 or later, with a POSIX login shell.
   Run `claude` there once and log in, or use `cc-remote --cli auth login` after installing.
 
-On your machine you need [Bun](https://bun.sh) to build cc-remote. The binary it builds has no
-dependencies. It runs on macOS, Linux and Windows; on Windows it also needs the OpenSSH client
-that ships with Windows 10 and later.
+On your machine you need [Bun](https://bun.sh) to build cc-remote. The compiled binary does not
+need a Bun installation. It uses SSH, and synchronizing skill packages also requires rsync on
+both machines. On Windows, install rsync in addition to the OpenSSH client shipped with Windows
+10 and later.
 
 ## Install
 

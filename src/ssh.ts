@@ -5,6 +5,7 @@ import { hostname, userInfo } from "node:os";
 import { WINDOWS } from "./platform";
 import { proxy } from "./proxy";
 import { localTranscript } from "./sessions";
+import type { RemotePaths } from "./skills";
 
 /** Single-quotes a word for a POSIX shell. */
 export const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
@@ -78,7 +79,7 @@ const argument = (args: string[], name: string) => {
  * The SDK normally spawns claude locally and talks to it over stdin/stdout. We hand it ssh
  * instead; the protocol, tool calls included, rides over the same two pipes.
  */
-export function spawner(host: string, cwd: string, env: Record<string, string>) {
+export function spawner(host: string, cwd: string, env: Record<string, string>, paths?: RemotePaths) {
   return (options: SpawnOptions): SpawnedProcess => {
     // ssh forwards no environment, so pass along what the SDK and ACP added for claude.
     const added = Object.fromEntries(
@@ -108,6 +109,6 @@ export function spawner(host: string, cwd: string, env: Record<string, string>) 
 
     const child = spawn(command[0]!, command.slice(1), { stdio: ["pipe", "pipe", "pipe"], signal: options.signal, windowsHide: true });
     child.stderr!.on("data", (chunk) => process.stderr.write(chunk));
-    return proxy(child, { cwd, hostDir: hostDir(cwd), mode: argument(options.args, "--permission-mode") ?? "default" });
+    return proxy(child, { cwd, hostDir: hostDir(cwd), mode: argument(options.args, "--permission-mode") ?? "default", paths });
   };
 }

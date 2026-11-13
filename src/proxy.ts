@@ -6,6 +6,8 @@ import { PassThrough, type Readable } from "node:stream";
 import { EDITS, LOCAL, PREFIX, strip } from "./names";
 import { SHELL } from "./platform";
 import { projectKey, projectsDir } from "./sessions";
+import { localInput, NATIVE } from "./routing";
+import type { RemotePaths } from "./skills";
 
 /** What one claude process needs to have its messages read as if it ran in `cwd` on this machine. */
 export type Session = {
@@ -15,6 +17,7 @@ export type Session = {
   hostDir: string;
   /** claude's permission mode, followed through the SDK's requests. */
   mode: string;
+  paths?: RemotePaths;
 };
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -62,11 +65,30 @@ export function rewriter(s: Session) {
   const hostPath = new RegExp(`(?:/[^"\\\\/\\s]+)*/${escape(jsonText(s.hostDir))}(?=["/\\\\\\s]|$)`, "g");
   const local = jsonText(s.cwd);
   const transcripts = join(projectsDir(), projectKey(s.cwd));
+  const nativePermissions = new Set<string>();
 
   /** Returns the line for the SDK, or null when it was answered here; `reply` writes to claude. */
   function outbound(line: string, reply: (line: string) => void): string | null {
+    // Hooks decide where a tool runs. Preserve native/MCP identity and remote paths here;
+    // presentation hooks get their local view separately in options.ts.
+    if (line.includes('"control_request"')) {
+      const m = JSON.parse(line);
+      if (m.request?.subtype === "hook_callback") return line;
+      // MCP arguments are mapped by the handler, so content fields are never rewritten as paths.
+      if (s.paths && m.request?.subtype === "mcp_message") return line;
+      if (s.paths && m.request?.subtype === "can_use_tool") {
+        if (NATIVE.includes(m.request.tool_name)) {
+          nativePermissions.add(m.request_id);
+          return line;
+        }
+        if (m.request.tool_name?.startsWith(PREFIX)) {
+          m.request.input = localInput(m.request.tool_name.slice(PREFIX.length), m.request.input, s.paths, s.cwd);
+          line = JSON.stringify(m);
+        }
+      }
+    }
     let text = strip(line);
-    if (text.includes("/.cc-remote/ws/")) text = text.replace(hostPath, local);
+    if (text.includes("/.cc-remote/ws/") && !(s.paths && text.includes('"can_use_tool"'))) text = text.replace(hostPath, local);
     if (text.includes('"transcript_mirror"')) {
       const m = JSON.parse(text);
       if (m.type === "transcript_mirror" && typeof m.filePath === "string") {
@@ -107,6 +129,10 @@ export function rewriter(s: Session) {
   }
 
   function inbound(line: string): string {
+    if (nativePermissions.size && line.includes('"control_response"')) {
+      const m = JSON.parse(line);
+      if (nativePermissions.delete(m.response?.request_id)) return line;
+    }
     if (line.includes('"set_permission_mode"')) {
       const m = JSON.parse(line);
       if (m.request?.subtype === "set_permission_mode") s.mode = m.request.mode;
