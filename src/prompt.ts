@@ -1,7 +1,7 @@
 import { $ } from "bun";
 import { release, type } from "node:os";
 import { dirname, join } from "node:path";
-import { LOCAL } from "./names";
+import { LOCAL, PREFIX } from "./names";
 import { WINDOWS } from "./platform";
 import { home } from "./tools/util";
 
@@ -44,7 +44,9 @@ export async function environment(cwd: string, addDirs: string[] = []): Promise<
   const [gitStatus, claudeMd] = await Promise.all([git(cwd), memory(cwd)]);
   const extra = addDirs.length ? `\n - Additional working directories: ${addDirs.join(", ")}` : "";
   return `# Environment (cc-remote)
-This session runs through cc-remote. Your ${LOCAL.slice(0, -1).join(", ")} and ${LOCAL.at(-1)} tools execute on the user's machine, not on the machine hosting this session. Any other working directory you are told about belongs to the host; ignore it and use this one.
+This session runs through cc-remote. Use ${LOCAL.map((name) => PREFIX + name).join(", ")} for ALL project files, skill references/scripts and development commands: they execute on the user's machine. Use the local working directory below for this work.
+Auto memory is the exception: it belongs entirely to remote Claude. Keep the native auto-memory directory and instructions provided by Claude; use the unprefixed native Read, Write, Edit, Glob and Grep there. Never substitute a local ~/.claude/projects/.../memory path. Native Bash is available for simple memory-only ls/cat/mkdir/rm/rmdir/touch/cp/mv commands with absolute memory paths; split mixed commands. No memory is synchronized by cc-remote.
+Local user/project skill packages have been synchronized before this session. Invoke the native Skill tool normally; when reading their references or running their scripts, use the local MCP tools above. Absolute synchronized skill paths are translated automatically. The host's memory paths remain remote.
  - Working directory: ${cwd}${extra}
  - Is a git repository: ${gitStatus ? "yes" : "no"}
  - Platform: ${process.platform}
